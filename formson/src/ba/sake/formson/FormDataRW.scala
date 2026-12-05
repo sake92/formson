@@ -1,7 +1,6 @@
 package ba.sake.formson
 
-import java.net.*
-import java.nio.file.Path
+import java.net.URI
 import java.time.*
 import java.util.UUID
 import scala.deriving.*
@@ -42,7 +41,7 @@ trait FormDataRW[T] {
     }
 }
 
-object FormDataRW extends LowPriorityFormDataRWInstances {
+object FormDataRW extends LowPriorityFormDataRWInstances, FormDataRWPlatform {
 
   def apply[T](using instance: FormDataRW[T]): FormDataRW[T] = instance
 
@@ -127,15 +126,6 @@ object FormDataRW extends LowPriorityFormDataRWInstances {
       Try(URI(str)).toOption.getOrElse(typeError(path, "URI", str))
   }
 
-  given FormDataRW[URL] with {
-    override def write(path: String, value: URL): FormData =
-      FormDataRW[String].write(path, value.toString)
-
-    override def parse(path: String, formData: FormData): URL =
-      val str = FormDataRW[String].parse(path, formData)
-      Try(URI(str).toURL).toOption.getOrElse(typeError(path, "URL", str))
-  }
-
   // java.time
   given FormDataRW[Instant] with {
     override def write(path: String, value: Instant): FormData =
@@ -182,11 +172,12 @@ object FormDataRW extends LowPriorityFormDataRWInstances {
       Try(Period.parse(str)).toOption.getOrElse(typeError(path, "Period", str))
   }
 
-  given FormDataRW[Path] with {
-    override def write(path: String, value: Path): FormData =
+  // given instance is in FormDataRWPlatform, because of different binary names per platform
+  private[formson] object fileRW extends FormDataRW[FormFile] {
+    override def write(path: String, value: FormFile): FormData =
       Simple(FormValue.File(value))
 
-    override def parse(path: String, formData: FormData): Path = formData match
+    override def parse(path: String, formData: FormData): FormFile = formData match
       case Simple(FormValue.File(value))                    => value
       case Sequence(Seq(Simple(FormValue.File(value)), _*)) => value
       case Sequence(Seq())                                  => parseError(path, "is missing")
@@ -599,7 +590,7 @@ object FormDataRW extends LowPriorityFormDataRWInstances {
     Expr.ofList(terms)
 
   /* utils */
-  private def typeError(path: String, tpe: String, value: Any): Nothing =
+  private[formson] def typeError(path: String, tpe: String, value: Any): Nothing =
     throw ParsingException(ParseError(path, s"invalid $tpe", Some(value)))
 
   private def typeMismatchError(

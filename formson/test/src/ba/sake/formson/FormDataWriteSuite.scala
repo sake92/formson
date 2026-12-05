@@ -2,13 +2,12 @@ package ba.sake.formson
 
 import java.util.UUID
 import scala.collection.SeqMap
-import java.nio.file.Paths
 import java.nio.charset.StandardCharsets
 
 class FormDataWriteSuite extends munit.FunSuite {
 
   val uuid = UUID.fromString("ef42f9e9-79b9-45eb-a938-95ac75aedf87")
-  val file = Paths.get("test.xml")
+  val file = TestFiles.make("test.xml")
   val byteArray = "hello".getBytes(StandardCharsets.UTF_8)
 
   val cfgSeqBrackets = DefaultFormsonConfig.withSeqBrackets.withObjBrackets

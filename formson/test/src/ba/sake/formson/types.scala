@@ -1,7 +1,6 @@
 package ba.sake.formson
 // TODO rename folder
 import java.util.UUID
-import java.nio.file.Path
 
 enum Color derives FormDataRW:
   case Red
@@ -25,7 +24,7 @@ case class FormSimple(
     strOpt: Option[String],
     int: Int,
     uuid: UUID,
-    file: Path,
+    file: FormFile,
     bytes: Array[Byte],
     bool: Boolean
 ) derives FormDataRW

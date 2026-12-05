@@ -18,8 +18,9 @@ deder exec -t publishLocal                  # publish locally for testing Sharaf
 
 ## Layout
 
-- Scala 3 only. Cross-built for JVM, Scala Native.
-- `formson/src/` shared sources, `formson/src-jvm/` JVM-only, `formson/src-native/` Native-only; tests in `formson/test/`.
+- Scala 3 only. Cross-built for JVM, Scala.js, Scala Native.
+- `formson/src/` shared sources, `formson/src-{jvm,js,native}/` platform-specific; tests in `formson/test/src` (+ `src-{jvm,js,native}`).
+- `FormValue.File` holds a `FormFile`: `java.nio.file.Path` on JVM/Native, `org.scalajs.dom.File` on JS. `java.net.URL` support is JVM/Native only.
 - Package `ba.sake.formson`.
 - Tests use **munit** (`munit.FunSuite`).
 - Scalafmt 3.7.15, max 120 chars per line.
