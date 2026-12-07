@@ -1,143 +1,82 @@
 package ba.sake.formson
 
+import java.net.URI
 import java.util.UUID
-import scala.collection.SeqMap
-import java.nio.charset.StandardCharsets
+import java.time.*
 
 class FormDataWriteSuite extends munit.FunSuite {
 
-  val uuid = UUID.fromString("ef42f9e9-79b9-45eb-a938-95ac75aedf87")
-  val file = TestFiles.make("test.xml")
-  val byteArray = "hello".getBytes(StandardCharsets.UTF_8)
+  val uuid: UUID = UUID.fromString("ef42f9e9-79b9-45eb-a938-95ac75aedf87")
+  val instant: Instant = Instant.parse("2007-12-03T10:15:30.00Z")
+  val ldt: LocalDateTime = LocalDateTime.parse("2007-12-03T10:15:30")
+  val period: Period = Period.ofDays(1).plusMonths(4)
+  val duration: Duration = Duration.ofHours(5).plusSeconds(2)
 
-  val cfgSeqBrackets = DefaultFormsonConfig.withSeqBrackets.withObjBrackets
-  val cfgSeqNoBrackets = DefaultFormsonConfig.withSeqNoBrackets.withObjBrackets
-  val cfgSeqEmptyBrackets = DefaultFormsonConfig.withSeqEmptyBrackets.withObjBrackets
+  val cfgSeqBrackets = Config.default.withSeqBrackets.withObjBrackets
+  val cfgSeqNoBrackets = Config.default.withSeqNoBrackets.withObjBrackets
+  val cfgSeqEmptyBrackets = Config.default.withSeqEmptyBrackets.withObjBrackets
 
-  val cfgObjBrackets = DefaultFormsonConfig.withSeqNoBrackets.withObjBrackets
-  val cfgObjDots = DefaultFormsonConfig.withSeqNoBrackets.withObjDots
+  val cfgObjBrackets = Config.default.withSeqNoBrackets.withObjBrackets
+  val cfgObjDots = Config.default.withSeqNoBrackets.withObjDots
 
-  test("toFormDataMap should write simple case class") {
-    Seq[(FormSimple, FormDataMap)](
-      (
-        FormSimple("text", None, 42, uuid, file, byteArray, true),
-        SeqMap(
-          "str" -> Seq("text").map(FormValue.Str.apply),
-          "int" -> Seq("42").map(FormValue.Str.apply),
-          "uuid" -> Seq(uuid.toString).map(FormValue.Str.apply),
-          "file" -> Seq(FormValue.File(file)),
-          "bytes" -> Seq(FormValue.ByteArray(byteArray)),
-          "bool" -> Seq(FormValue.Str("true"))
-        )
-      ),
-      (
-        FormSimple("text", Some("strOptVal"), 42, uuid, file, byteArray, true),
-        SeqMap(
-          "str" -> Seq("text").map(FormValue.Str.apply),
-          "strOpt" -> Seq("strOptVal").map(FormValue.Str.apply),
-          "int" -> Seq("42").map(FormValue.Str.apply),
-          "uuid" -> Seq(uuid.toString).map(FormValue.Str.apply),
-          "file" -> Seq(FormValue.File(file)),
-          "bytes" -> Seq(FormValue.ByteArray(byteArray)),
-          "bool" -> Seq(FormValue.Str("true"))
-        )
+  test("toFormUrlEncoded should write simple fields, in field order") {
+    val res1 =
+      FormSimple(
+        "some text",
+        Some("optional"),
+        42,
+        uuid,
+        URI.create("http://example.com"),
+        instant,
+        ldt,
+        duration,
+        period
       )
-    ).foreach { case (data, expected) =>
-      val res = data.toFormDataMap(cfgObjDots)
-      assertEquals(res, expected)
-    }
-  }
-
-  test("toFormDataMap should write nested fields of sequences") {
-    locally {
-      val data = FormNestedSeq("text", Seq(Page(3, 50), Page(4, 60)))
-      val formDataMap = SeqMap(
-        "search" -> Seq("text").map(FormValue.Str.apply),
-        "pages[0][number]" -> Seq("3").map(FormValue.Str.apply),
-        "pages[0][size]" -> Seq("50").map(FormValue.Str.apply),
-        "pages[1][number]" -> Seq("4").map(FormValue.Str.apply),
-        "pages[1][size]" -> Seq("60").map(FormValue.Str.apply)
-      )
-      assertEquals(data.toFormDataMap(), formDataMap)
-    }
-  }
-
-  test("toFormDataMap should write nested fields") {
-    locally {
-      val data = FormNested("text", Page(3, 50))
-      val expected = SeqMap(
-        "search" -> Seq("text").map(FormValue.Str.apply),
-        "p.number" -> Seq("3").map(FormValue.Str.apply),
-        "p.size" -> Seq("50").map(FormValue.Str.apply)
-      )
-      val res = data.toFormDataMap(cfgObjDots)
-      assertEquals(res, expected)
-    }
-    locally {
-      val data = FormNested("text", Page(3, 50))
-      val expected = SeqMap(
-        "search" -> Seq("text").map(FormValue.Str.apply),
-        "p[number]" -> Seq("3").map(FormValue.Str.apply),
-        "p[size]" -> Seq("50").map(FormValue.Str.apply)
-      )
-      val res = data.toFormDataMap()
-      assertEquals(res, expected)
-    }
-  }
-
-  test("toFormDataMap should write singleton-cases enum") {
-    locally {
-      val data = FormEnum(Color.Red)
-      val expected = SeqMap("color" -> Seq("Red").map(FormValue.Str.apply))
-      val res = data.toFormDataMap()
-      assertEquals(res, expected)
-    }
-  }
-
-  test("toFormDataMap should write sealed trait") {
-    val sealed1: Sealed1 = Sealed1.Case1("bla", 42)
+        .toFormUrlEncoded()
     assertEquals(
-      sealed1.toFormDataMap(),
-      SeqMap(
-        "str" -> Seq(FormValue.Str("bla")),
-        "integer" -> Seq(FormValue.Str("42")),
-        "@type" -> Seq(FormValue.Str("Case1"))
-      )
-    )
-    // nested inside
-    val nested = NestedSealed1(sealed1)
-    assertEquals(
-      nested.toFormDataMap(cfgObjDots),
-      SeqMap(
-        "nest.str" -> Seq(FormValue.Str("bla")),
-        "nest.integer" -> Seq(FormValue.Str("42")),
-        "nest.@type" -> Seq(FormValue.Str("Case1"))
-      )
-    )
-    // custom discriminator
-    val annot = Annot1.B("bla")
-    assertEquals(
-      annot.toFormDataMap(cfgObjDots),
-      SeqMap(
-        "tip" -> Seq(FormValue.Str("B")),
-        "x" -> Seq(FormValue.Str("bla"))
-      )
+      res1,
+      s"str=some+text&strOpt%5B0%5D=optional&int=42&uuid=$uuid&url=http%3A%2F%2Fexample.com&instant=2007-12-03T10%3A15%3A30Z&ldt=2007-12-03T10%3A15%3A30&duration=PT5H2S&period=P4M1D"
     )
   }
 
-  test("toFormDataMap should write named tuple to string") {
-    val res1 = (q = "searchme", page = 42).toFormDataMap()
-    assertEquals(res1, SeqMap("q" -> Seq(FormValue.Str("searchme")), "page" -> Seq(FormValue.Str("42"))))
+  test("toFormUrlEncoded should write encode fields properly") {
+    val res1 = FormSimpleReservedChars("wh!#at%t he&stu$f?@[]").toFormUrlEncoded()
+    assertEquals(res1, "what%25the%26stu%24f%3F%40%5B%5D=wh%21%23at%25t+he%26stu%24f%3F%40%5B%5D")
   }
 
-  test("toFormDataMap should write optional named tuple fields") {
+  test("toFormUrlEncoded should write enum fields to string") {
+    val res1 = FormEnum(Color.Red).toFormUrlEncoded()
+    assertEquals(res1, "color=Red")
+  }
+
+  test("toFormUrlEncoded should write seq fields to string") {
+    val queryData = FormSeq(Seq("x", "y", "z"))
+    assertEquals(queryData.toFormUrlEncoded(cfgSeqNoBrackets), "a=x&a=y&a=z")
+    assertEquals(queryData.toFormUrlEncoded(cfgSeqEmptyBrackets), "a%5B%5D=x&a%5B%5D=y&a%5B%5D=z")
+    assertEquals(queryData.toFormUrlEncoded(cfgSeqBrackets), "a%5B0%5D=x&a%5B1%5D=y&a%5B2%5D=z")
+  }
+
+  test("toFormUrlEncoded should write object fields to string") {
+    val queryData = FormNested("what?", Page(5, 42))
+    assertEquals(queryData.toFormUrlEncoded(cfgObjBrackets), "search=what%3F&p%5Bnumber%5D=5&p%5Bsize%5D=42")
+    assertEquals(queryData.toFormUrlEncoded(cfgObjDots), "search=what%3F&p.number=5&p.size=42")
+  }
+
+  test("toFormUrlEncoded should write default fields to string") {
+    val res1 = FormDefaults(opt = None, seq = Seq.empty).toFormUrlEncoded()
+    assertEquals(res1, "q=default")
+  }
+
+  test("toFormUrlEncoded should write named tuple to string") {
+    val res1 = (q = "searchme", page = 42).toFormUrlEncoded()
+    assertEquals(res1, "q=searchme&page=42")
+  }
+
+  test("toFormUrlEncoded should write optional named tuple fields") {
     val present: (opt: Option[String]) = (opt = Some("value"))
     val absent: (opt: Option[String]) = (opt = None)
-    assertEquals(
-      present.toFormDataMap(),
-      SeqMap("opt[0]" -> Seq(FormValue.Str("value")))
-    )
-    assertEquals(absent.toFormDataMap(), SeqMap.empty)
+    assertEquals(present.toFormDataMap().texts, Map("opt[0]" -> Seq("value")))
+    assertEquals(absent.toFormDataMap().texts, Map.empty)
   }
 
 }

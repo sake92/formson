@@ -1,234 +1,395 @@
 # Formson
 
-Typed form-data parsing and writing for Scala 3.
+Typed form-data parsing and writing for Scala 3, cross-built for the JVM, Scala.js and Scala Native.
 
-Formson maps raw HTML form fields to case classes, named tuples, enums, and other Scala values, and can write those
-values back to form fields. It is cross-built for the JVM, Scala.js, and Scala Native. Formson is used by
-[Sharaf](https://github.com/sake92/sharaf), but has no dependency on Sharaf and can be used on its own.
+Formson reads HTML form fields, from a URL-encoded body or a multipart form with files, into case classes and named
+tuples, with nested objects, sequences, maps, options, enums, sum types and unions, and writes them back. It is used by
+[Sharaf](https://github.com/sake92/sharaf), which it was extracted from.
 
 ```scala
 //> using scala 3.9.0
-//> using dep ba.sake::formson:0.24.0
+//> using dep ba.sake::formson:<version>
 
 import ba.sake.formson.*
-import scala.collection.immutable.SeqMap
 
-case class SearchParams(
-    q: String,
-    page: Int = 1,
-    tags: Seq[String] = Seq.empty
-) derives FormDataRW
+case class Signup(name: String, age: Int = 18, tags: Seq[String] = Seq.empty) derives FormDataRW
 
-val params = SeqMap(
-  "q" -> Seq(FormValue.Str("scala")),
-  "page" -> Seq(FormValue.Str("2")),
-  "tags" -> Seq(FormValue.Str("web"), FormValue.Str("native"))
-).parseFormDataMap[SearchParams]
+val signup = "name=Amira&tags=web&tags=native".parseFormData[Signup]()
+// Signup("Amira", 18, Seq("web", "native"))
 
-// SearchParams("scala", 2, Seq("web", "native"))
-
-val fields = params.toFormDataMap()
-// SeqMap("q" -> ..., "page" -> ..., "tags[0]" -> ..., "tags[1]" -> ...)
+signup.copy(age = 30).toFormUrlEncoded(Config.default.withSeqNoBrackets)
+// name=Amira&age=30&tags=web&tags=native
 ```
 
-## Installation
-
-For sbt or Deder:
-
-```scala
-"ba.sake::formson:0.24.0"
-```
-
-For Scala CLI:
-
-```scala
-//> using dep ba.sake::formson:0.24.0
-```
-
-## Deriving `FormDataRW`
-
-Derive a reader/writer for a case class or enum:
-
-```scala
-import ba.sake.formson.*
-
-case class Page(number: Int, size: Int = 20) derives FormDataRW
-
-enum Status derives FormDataRW:
-  case Pending
-  case Done
-
-case class SearchParams(q: String, status: Option[Status]) derives FormDataRW
-```
-
-Constructor defaults are used when fields are missing. `Option` defaults to `None`, and `Seq`, `List`, and `Set` default
-to empty collections.
+With sbt, `"ba.sake" %%% "formson" % "<version>"`; with Mill, `mvn"ba.sake::formson::<version>"`.
 
 ## Parsing
 
-Parse a raw `FormDataMap`, an ordered map from field names to one or more `FormValue`s:
+A raw `application/x-www-form-urlencoded` body parses directly, or to a decoded `FormDataMap` first:
 
 ```scala
-val raw: FormDataMap = SeqMap(
-  "q" -> Seq(FormValue.Str("scala")),
-  "page" -> Seq(FormValue.Str("2"))
+val signup = "name=Amira+H&age=30".parseFormData[Signup]()
+// Signup("Amira H", 30)
+
+val values = "name=Amira+H&tags=a&tags=%C4%87".parseFormDataMap()
+// SeqMap("name" -> Seq(FormValue.Str("Amira H")), "tags" -> Seq(FormValue.Str("a"), FormValue.Str("ć")))
+```
+
+A `FormDataMap` is an ordered map from each field name to its values. A value is a `FormValue`: text
+(`FormValue.Str`), an uploaded file (`FormValue.File`) or raw bytes (`FormValue.ByteArray`), as a multipart parser
+produces them. Any `Map[String, Seq[FormValue]]` parses the same way:
+
+```scala
+import scala.collection.immutable.SeqMap
+
+val form: FormDataMap = SeqMap(
+  "name" -> Seq(FormValue.Str("Amira")),
+  "age" -> Seq(FormValue.Str("30"))
 )
-
-val params = raw.parseFormDataMap[(q: String, page: Int)]
+val signup = form.parseFormData[Signup]()
 ```
 
-The same method works with derived case classes:
+Named tuples need no `derives`, and are written back the same way:
 
 ```scala
-case class SearchParams(q: String, page: Int) derives FormDataRW
+val login = "user=amira&remember=true".parseFormData[(user: String, remember: Boolean)]()
 
-val params = raw.parseFormDataMap[SearchParams]
+login.toFormUrlEncoded()
+// user=amira&remember=true
 ```
 
-Values in `FormDataMap` are raw, not URL-encoded. Formson does not parse or produce URL-encoded strings; use the
-appropriate HTTP or multipart/form-data library to handle transport encoding and decoding.
+Pairs are split on `&`, then on the first `=`, and only then decoded: `+` is a space and `%XX` a UTF-8 byte, with
+malformed UTF-8 replaced by `�`. Decoding follows the WHATWG URL standard (browsers' `URLSearchParams`), and is tested
+against it, except that malformed escapes are rejected instead of kept as text. Malformed escapes (`%`, `%4`, `%ZZ`)
+and more than 1000 pairs throw `InvalidFormDataException`; pass `maxParams = n` to either method to accept more.
 
-### Parsing errors
+A missing field uses its constructor default, else `None` for `Option` and an empty collection for `Seq`, `List`,
+`Vector`, `Set` and `Map`. An empty value (`age=`, `tags[]=`), as an empty form input sends, is read the same way when
+there is a default: `"age=".parseFormData[(age: Option[Int])]()` is `(age = None)`. Without a default it is read as it
+is: an empty `String`, or an error for `Int`.
 
-Missing required fields and invalid values throw `ParsingException`. Its `errors` contain structured `ParseError`s,
-including field paths, and can include multiple errors:
+A single value, like `age: Int` or `nick: Option[String]`, must not be repeated: `age=1&age=2` is the error
+`age: expected one value, got 2 values`. Keys that no field reads are ignored, or kept with [`@other`](#other-fields).
+
+### Checkboxes
+
+An unchecked checkbox sends nothing, so read it as a `Boolean` with a default, and give it `value="true"`, since the
+browser sends `on` otherwise:
 
 ```scala
-try
-  raw.parseFormDataMap[SearchParams]
+case class Settings(newsletter: Boolean = false) derives FormDataRW
+// <input type="checkbox" name="newsletter" value="true">
+
+"newsletter=true".parseFormData[Settings]() // Settings(true)
+"".parseFormData[Settings]()                // Settings(false)
+```
+
+The trick of a hidden `false` input before the checkbox sends two values when it is checked, which is an error for a
+single value: use the default instead. Checkboxes sharing a name, and multi-selects, read into a `Seq` or `Set`.
+
+## Errors
+
+Missing required fields and invalid values throw `ParsingException`, which contains the collected `ParseError`s:
+
+```scala
+try "age=two".parseFormData[Signup]()
 catch
   case ex: ParsingException =>
     ex.errors.foreach(error => println(error.text))
+// name: missing
+// age: expected Int, got "two"
 ```
+
+`ParsingException` reports up to 10 errors, including nested-field and sequence errors; its message joins them with
+`; `. Each `ParseError` has the key as it appears in the form (`path`, like `address.street` or `tags[1]`), what was
+expected and found (`msg`, like `expected Int, got "two"`), and the value found (`value`: the text, the file or the
+bytes). Values in messages are quoted, and cut to 100 characters; files and bytes are named (`got a file`). Enums list
+their cases, and suggest a close one: `color: expected one of "Red", "Blue", got "red" (did you mean "Red"?)`.
+
+Invalid keys, keys nested more than 32 levels deep, and keys that mix objects and sequences (`p=1&p.number=2`) throw
+`FormsonException`.
+
+`parseFormDataEither` returns the errors of a `ParsingException` instead of throwing it. Exceptions are slow on
+Scala.js and Scala Native, so it is the faster way to reject invalid forms there. A body or key that can't be read at
+all still throws, as above:
+
+```scala
+"age=two".parseFormDataEither[Signup]()
+// Left(Seq(ParseError("name", "missing"), ParseError("age", "expected Int, got \"two\"", Some("two"))))
+```
+
+Sharaf's `FormState` turns these errors into messages next to each input, to show a form again after a failed submit.
+
+## Files
+
+`FormFile` reads and writes an uploaded file: a `java.nio.file.Path` on the JVM and Scala Native, an
+`org.scalajs.dom.File` on Scala.js. `Array[Byte]` reads and writes raw bytes, and `FormValue` any one value as it is:
+
+```scala
+case class Upload(title: String, file: FormFile, thumbnail: Option[FormFile], attachments: Seq[FormFile])
+    derives FormDataRW
+
+val form: FormDataMap = SeqMap(
+  "title" -> Seq(FormValue.Str("Report")),
+  "file" -> Seq(FormValue.File(java.nio.file.Paths.get("/tmp/upload-1")))
+)
+form.parseFormData[Upload]()
+// Upload("Report", /tmp/upload-1, None, Seq())
+```
+
+An empty file input, sent as an empty text value, is a missing `Option[FormFile]`. A value of the wrong kind is an
+error that names it: `file: expected file, got "report.pdf"`, `title: expected String, got a file`.
+
+Files and bytes can only be sent as `multipart/form-data`: `toFormDataMap` writes them, and `toFormUrlEncoded` throws
+`FormsonException` for them.
 
 ## Writing
 
-Use `toFormDataMap` to serialize a value to raw form fields:
+`toFormUrlEncoded` writes an `application/x-www-form-urlencoded` body, and `toFormDataMap` the raw, unencoded keys and
+values, files included. Keys follow field declaration order:
 
 ```scala
-val fields = SearchParams("scala", 2).toFormDataMap()
+Signup("Amira H", 30).toFormUrlEncoded()
+// name=Amira+H&age=30
+
+Signup("Amira H", 30).toFormDataMap()
+// SeqMap("name" -> Seq(FormValue.Str("Amira H")), "age" -> Seq(FormValue.Str("30")))
 ```
 
-The default configuration writes nested objects with brackets and sequences with indexed brackets. Select another
-format with `Config`:
+Keys and values are encoded like the WHATWG URL standard (browsers' `URLSearchParams`): as UTF-8, with ASCII letters,
+digits and `*-._` kept, a space written as `+`, and everything else as `%XX`. The output is the same on every
+platform; a lone surrogate, which has no UTF-8 form, is written as `�`. `parseFormData` reads it back unchanged.
+
+A `Config` chooses how sequences and nested objects are written. The default is `Config.default`: brackets for both,
+as HTML forms usually name their inputs. Change it with `withSeqBrackets`, `withSeqNoBrackets`, `withSeqEmptyBrackets`,
+`withObjBrackets` and `withObjDots`, or construct one:
 
 ```scala
-val config = DefaultFormsonConfig
-  .withObjDots
-  .withSeqNoBrackets
-
-val fields = SearchParams("scala", 2).toFormDataMap(config)
+val config = Config(seqWriteMode = SeqWriteMode.NoBrackets, objWriteMode = ObjWriteMode.Dots)
 ```
 
-### Nested objects
+| Mode | Example |
+| --- | --- |
+| `SeqWriteMode.Brackets` | `tags[0]=scala&tags[1]=web` |
+| `SeqWriteMode.NoBrackets` | `tags=scala&tags=web` |
+| `SeqWriteMode.EmptyBrackets` | `tags[]=scala&tags[]=web` |
+| `ObjWriteMode.Brackets` | `address[street]=Main&address[city]=Sarajevo` |
+| `ObjWriteMode.Dots` | `address.street=Main&address.city=Sarajevo` |
 
-Nested field names can use bracket notation or dot notation. Both forms are accepted when parsing:
+All of these styles are read, whatever the `Config`.
+
+## Supported types
+
+Formson reads and writes:
+
+- `String`, `Boolean`, `Int`, `Long`, `Short`, `Byte`, `Double`, `Float`
+- `BigInt`, `BigDecimal` (at most 1000 characters)
+- `UUID`, `URI`, and `URL` on the JVM and Scala Native
+- `Instant`, `OffsetDateTime`, `ZoneOffset`, `LocalDate`, `LocalDateTime`, `LocalTime`
+- `Year`, `YearMonth`, `Month`, `DayOfWeek` (`Month` and `DayOfWeek` by name, like `JANUARY` and `MONDAY`)
+- `Duration`, `Period`
+- `FormFile`, `Array[Byte]` and `FormValue` ([files](#files))
+- `Option[T]`, `Seq[T]`, `List[T]`, `Vector[T]`, `Set[T]`, `Map[String, V]`
+- enums of singleton cases, by case name (`color=Red`), and singleton literal types
+- case classes and named tuples, [sum types](#sum-types) (enums and sealed traits with fields), and
+  [unions](#union-types)
+
+## Custom types
+
+Add a type by mapping an existing instance. `bimap(read)(write)` reports an exception thrown by `read` as a
+`ParseError` at the value's key; `emap` lets `read` return `Left(message)` instead:
 
 ```scala
-case class Page(number: Int, size: Int) derives FormDataRW
-case class SearchParams(q: String, page: Page) derives FormDataRW
+case class Email(value: String)
 
-val bracketFields = SeqMap(
-  "q" -> Seq(FormValue.Str("scala")),
-  "page[number]" -> Seq(FormValue.Str("3")),
-  "page[size]" -> Seq(FormValue.Str("50"))
-)
-val fromBrackets = bracketFields.parseFormDataMap[SearchParams]
+given FormDataRW[Email] =
+  FormDataRW[String].emap { text =>
+    Either.cond(text.contains("@"), Email(text), "must contain @")
+  }(_.value)
+// email: must contain @, got "amira"
 
-val dotFields = SeqMap(
-  "q" -> Seq(FormValue.Str("scala")),
-  "page.number" -> Seq(FormValue.Str("3")),
-  "page.size" -> Seq(FormValue.Str("50"))
-)
-val fromDots = dotFields.parseFormDataMap[SearchParams]
+given FormDataRW[java.util.Currency] =
+  FormDataRW[String].bimap(java.util.Currency.getInstance)(_.getCurrencyCode)
 ```
 
-Writing uses bracket notation by default. Choose dots with `Config.withObjDots`.
+A mapped instance has no default value; add one with `.withDefault(value)`.
 
-### Sequences
+Type errors name the type an instance was mapped from ("expected Int"). Name your own type, and show an example of the
+expected form, with `withName` and `withExample`:
 
-Parsing accepts repeated, empty-bracket, and indexed field names:
+```scala
+case class UserId(value: Int)
+
+given FormDataRW[UserId] =
+  FormDataRW[Int].bimap(UserId(_))(_.value).withName("UserId").withExample("42")
+// id: expected UserId like '42', got "abc"
+```
+
+Dates, times, durations, periods, UUIDs and URLs show an example of their format by default.
+
+## Sequences
+
+Repeated keys and bracketed keys are supported:
 
 ```scala
 case class Filters(tags: Seq[String]) derives FormDataRW
 
-SeqMap("tags" -> Seq(FormValue.Str("scala"), FormValue.Str("web")))
-  .parseFormDataMap[Filters]
-
-SeqMap("tags[]" -> Seq(FormValue.Str("scala"), FormValue.Str("web")))
-  .parseFormDataMap[Filters]
-
-SeqMap(
-  "tags[0]" -> Seq(FormValue.Str("scala")),
-  "tags[1]" -> Seq(FormValue.Str("web"))
-).parseFormDataMap[Filters]
+"tags=scala&tags=web".parseFormData[Filters]()
+"tags[]=scala&tags[]=web".parseFormData[Filters]()
+"tags[0]=scala&tags[1]=web".parseFormData[Filters]()
 ```
 
-Choose the sequence format for writing with `Config`:
+### Delimited sequences
 
-| Mode | Example field names |
-| --- | --- |
-| `SeqWriteMode.Brackets` (default) | `tags[0]`, `tags[1]` |
-| `SeqWriteMode.NoBrackets` | `tags` (repeated values) |
-| `SeqWriteMode.EmptyBrackets` | `tags[]` (repeated values) |
-
-Nested object fields use either `ObjWriteMode.Brackets` (the default) or `ObjWriteMode.Dots`.
-
-## Named tuples and unions
-
-Named tuples can be parsed and written without a wrapper case class:
+`@delimited` reads and writes a `Seq`, `List`, `Vector` or `Set` field as one value, its items joined with a separator:
 
 ```scala
-val params = SeqMap(
-  "q" -> Seq(FormValue.Str("scala")),
-  "page" -> Seq(FormValue.Str("2"))
-).parseFormDataMap[(q: String, page: Int)]
+case class Post(@delimited(",") tags: Seq[String], title: String = "") derives FormDataRW
 
-val fields = params.toFormDataMap()
+"tags=scala,web&title=hello, world".parseFormData[Post]()
+// Post(Seq("scala", "web"), "hello, world")
+
+Post(Seq("scala", "web")).toFormUrlEncoded()
+// tags=scala%2Cweb&title=
 ```
 
-Scalar unions and unions of named tuples are also supported:
+Only annotated fields are split. Repeated keys are read too (`tags=a,b&tags=c`), and empty items are skipped
+(`tags=a,,b,`). Errors are reported at the item's index after splitting, like `tags[2]`. Writing an item that is empty
+or contains the separator throws `FormsonException`, since it couldn't be read back.
+
+## Nested objects
+
+Nested fields support both bracket and dot notation.
 
 ```scala
-val id = SeqMap("id" -> Seq(FormValue.Str("123")))
-  .parseFormDataMap[(id: Int | String)]
+case class Address(street: String, city: String) derives FormDataRW
+case class Customer(name: String, address: Address) derives FormDataRW
 
-val filter = SeqMap("lastname" -> Seq(FormValue.Str("Hrnjica")))
-  .parseFormDataMap[(firstname: String) | (lastname: String)]
+"name=Amira&address[street]=Main&address[city]=Sarajevo".parseFormData[Customer]()
+"name=Amira&address.street=Main&address.city=Sarajevo".parseFormData[Customer]()
 ```
 
-Union alternatives are tried in declaration order; ambiguous values use the first matching alternative.
-
-## Supported types
-
-Built-in readers and writers are provided for:
-
-- `String`, `Boolean`, `Int`, `Long`, `Double`, and `UUID`
-- `URI`, `Instant`, `LocalDate`, `LocalDateTime`, `Duration`, and `Period`
-- `Option[T]`, `Seq[T]`, `List[T]`, and `Set[T]`
-- Scala enums and singleton literal types
-- `Array[Byte]`
-- `FormFile` (`java.nio.file.Path` on JVM and Scala Native; `org.scalajs.dom.File` on Scala.js)
-
-Add a custom type with `bimap`:
+They are written with brackets by default:
 
 ```scala
-enum Color:
-  case Red
-  case Blue
-
-given FormDataRW[Color] =
-  FormDataRW[String].bimap(
-    color => color.toString,
-    text => Color.valueOf(text)
-  )
+Customer("Amira", Address("Main", "Sarajevo")).toFormDataMap().keys
+// name, address[street], address[city]
 ```
 
-## Build and test
+A sequence of objects, like rows of a table in a form, is written as `items[0][name]`, `items[1][name]`, and so on.
 
-This project uses [Deder](https://github.com/sake92/deder):
+## Maps
 
-```sh
-deder exec -t compile
-deder exec -t test
+A `Map[String, V]` reads an object with any keys, with bracket or dot notation, and is written like a nested object:
+
+```scala
+case class Prefs(labels: Map[String, String], quantities: Map[String, Int]) derives FormDataRW
+
+"labels[home]=Home&labels.work=Work&quantities[apples]=2".parseFormData[Prefs]()
+// Prefs(Map("home" -> "Home", "work" -> "Work"), Map("apples" -> 2))
 ```
+
+Keys keep the order of the form. Values can be of any type, including objects and sequences; their errors are reported
+at the key, like `quantities.apples: expected Int, got "x"`. A missing or empty `Map` is empty.
+
+A key must read back as the same name, so writing a key that is empty, a number (it would read as a sequence index), or
+contains `.`, `[`, `]` or whitespace throws `FormsonException`.
+
+## Flattening
+
+`@flatten` reads and writes the fields of a nested case class as if they were declared in the enclosing one, without a
+prefix. Use it to share fields, like an address, between many forms:
+
+```scala
+case class Address(street: String, city: String = "Sarajevo") derives FormDataRW
+case class Signup(name: String, @flatten address: Address) derives FormDataRW
+
+"name=Amira&street=Main".parseFormData[Signup]()
+// Signup("Amira", Address("Main", "Sarajevo"))
+
+Signup("Amira", Address("Main", "Sarajevo")).toFormUrlEncoded()
+// name=Amira&street=Main&city=Sarajevo
+```
+
+Errors are reported at the keys as they are in the form (`street`, not `address.street`). A default on the `@flatten`
+field itself is used only when none of its fields are present. `@flatten` nests, and works inside nested objects too.
+
+The flattened type must be a case class that derives `FormDataRW`. Two fields reading the same key, and a class
+flattened into itself, are compile errors. Named tuple fields can't be annotated, so `@flatten` is for case classes.
+
+## Other fields
+
+An `@other` field of type `Map[String, Seq[FormValue]]` collects the fields that no other field reads, and writes them
+back. Use it to keep fields you don't model, like extra inputs added by a script, or to be strict about them:
+
+```scala
+case class Comment(text: String, @other rest: Map[String, Seq[FormValue]]) derives FormDataRW
+
+val comment = "text=Hi&utm_source=mail".parseFormData[Comment]()
+// Comment("Hi", Map("utm_source" -> Seq(FormValue.Str("mail"))))
+
+comment.copy(text = "Hello").toFormUrlEncoded()
+// text=Hello&utm_source=mail
+```
+
+Keys are relative to the object the field is in. Nested ones are keyed with dots, and objects in sequences with their
+index (`f.a`, `s[0].x`), and are written back in the configured style. Unknown files are kept too. To be strict about
+unknown fields, check that `rest` holds only the keys you expect.
+
+Only one `@other` field is allowed per class, and not in a `@flatten` class. Writing a key that a field reads, or that
+can't be read back (like `a b`), throws `FormsonException`.
+
+## Sum types
+
+An enum or sealed trait whose cases have fields is read and written as an object, with the case name under the `@type`
+key, like in Tupson. Cases without fields are written as only that key:
+
+```scala
+enum Payment derives FormDataRW:
+  case Card(number: String, cvc: Int)
+  case Transfer(iban: String)
+  case Cash
+
+case class Order(item: String, payment: Payment) derives FormDataRW
+
+"item=book&payment[@type]=Transfer&payment[iban]=BA39".parseFormData[Order]()
+// Order("book", Payment.Transfer("BA39"))
+
+Order("book", Payment.Cash).toFormDataMap().keys
+// item, payment[@type]
+```
+
+A `<select name="payment[@type]">` picks the case, and each case's inputs are read only when it is picked. Rename the
+key with `@discriminator`:
+
+```scala
+@discriminator("kind")
+sealed trait Shape derives FormDataRW
+case class Circle(r: Int) extends Shape
+case class Rect(w: Int, h: Int) extends Shape
+```
+
+An unknown case lists the cases and suggests a close one:
+`payment.@type: expected one of "Card", "Transfer", "Cash", got "card" (did you mean "Card"?)`. A case field with the
+same name as the key, also through `@flatten`, is a compile error, and so is a sealed type nested in another one. An
+enum of singleton cases only, like `enum Color { case Red, Blue }`, is still written as the case name: `color=Red`.
+
+## Union types
+
+Scalar unions and unions of named tuples can be parsed. Use a [sum type](#sum-types) when the form says which case it
+is, and a union when the case is told apart by which fields are present:
+
+```scala
+val id = "id=123".parseFormData[(id: Int | String)]()
+// (id = 123)
+
+val contact = "phone=123".parseFormData[(email: String) | (phone: String)]()
+// (phone = "123")
+```
+
+Union candidates are tried in declaration order. A case class or named tuple candidate is skipped when none of its
+fields are present but a later candidate's are; ambiguous inputs use the first candidate that parses.
+
+## Benchmarks
+
+JMH-style benchmarks run on the JVM, Scala.js and Scala Native. See [benchmarks/README.md](benchmarks/README.md).

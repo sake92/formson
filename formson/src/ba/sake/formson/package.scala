@@ -1,40 +1,111 @@
 package ba.sake.formson
 
-val DefaultFormsonConfig = Config(SeqWriteMode.Brackets, ObjWriteMode.Brackets)
+extension (formDataMap: Map[String, Seq[FormValue]]) {
 
-extension (formDataMap: FormDataMap) {
-
-  /** Parses `T` from a FormDataMap map.
+  /** Parses `T` from decoded form data, where each key maps to its values: text, files and byte arrays.
     */
-  def parseFormDataMap[T](using rw: FormDataRW[T]): T =
-    val obj = parseFDMap(formDataMap)
-    rw.parse("", obj)
+  def parseFormData[T]()(using rw: FormDataRW[T]): T =
+    parsedOrThrow(rw.parse("", FormNode.root(formDataMap)))
+
+  /** Like [[parseFormData]], but returns the errors instead of throwing a `ParsingException`. Exceptions are slow on
+    * Scala.js and Scala Native, so this is the faster way to reject invalid forms there.
+    */
+  def parseFormDataEither[T]()(using rw: FormDataRW[T]): Either[Seq[ParseError], T] =
+    parsedOrLeft(rw.parse("", FormNode.root(formDataMap)))
+}
+
+/** The value, or the errors thrown once, as a `ParsingException` */
+private def parsedOrThrow[T](parsed: T | ParseFailure): T = parsed match
+  case failure: ParseFailure => throw ParsingException(failure.errors)
+  case value                 => value.asInstanceOf[T]
+
+private def parsedOrLeft[T](parsed: T | ParseFailure): Either[Seq[ParseError], T] = parsed match
+  case failure: ParseFailure => Left(failure.errors)
+  case value                 => Right(value.asInstanceOf[T])
+
+extension (rawFormData: String) {
+
+  /** Decodes a raw `application/x-www-form-urlencoded` body: `a=1&b=x+y&b=%C4%87` gives `SeqMap("a" -> Seq(Str("1")),
+    * "b" -> Seq(Str("x y"), Str("ć")))`, keys in the order they first appear. Pairs are split on `&` and then on the
+    * first `=` before names and values are URL decoded; a pair without `=` has the empty value, and empty pairs are
+    * skipped. Malformed UTF-8 is replaced by U+FFFD.
+    *
+    * @param maxParams
+    *   The most pairs accepted, repeated names included. Each pair costs a map update, so this bounds the work an
+    *   untrusted body can cause.
+    * @throws InvalidFormDataException
+    *   on a malformed percent escape (`%`, `%4`, `%ZZ`) or more than `maxParams` pairs
+    */
+  def parseFormDataMap(maxParams: Int = 1000): FormDataMap =
+    require(maxParams >= 0, s"maxParams must not be negative, but was $maxParams")
+    FormDataDecoder.decode(rawFormData, maxParams)
+
+  /** Decodes a raw `application/x-www-form-urlencoded` body and parses `T` from it, like
+    * `"p[number]=2&tags[]=a".parseFormData[Search]()`. See `parseFormDataMap` for how it is decoded.
+    *
+    * @param maxParams
+    *   The most pairs accepted, repeated names included
+    * @throws InvalidFormDataException
+    *   on a malformed percent escape or more than `maxParams` pairs
+    * @throws ParsingException
+    *   when the form data doesn't fit `T`
+    */
+  def parseFormData[T](maxParams: Int = 1000)(using rw: FormDataRW[T]): T =
+    parsedOrThrow(rw.parse("", FormNode.root(rawFormData.parseFormDataMap(maxParams))))
+
+  /** Like [[parseFormData]], but returns the errors instead of throwing a `ParsingException`. Exceptions are slow on
+    * Scala.js and Scala Native, so this is the faster way to reject invalid forms there.
+    *
+    * @param maxParams
+    *   The most pairs accepted, repeated names included
+    * @throws InvalidFormDataException
+    *   on a malformed percent escape or more than `maxParams` pairs: the body can't be decoded at all
+    */
+  def parseFormDataEither[T](maxParams: Int = 1000)(using rw: FormDataRW[T]): Either[Seq[ParseError], T] =
+    parsedOrLeft(rw.parse("", FormNode.root(rawFormData.parseFormDataMap(maxParams))))
 }
 
 extension [T](value: T)(using rw: FormDataRW[T]) {
 
-  /** Serializes `T` to FormDataMap map. Note that key/values are **not** URL encoded.
+  /** Serializes `T` to form data, in field declaration order. Keys and values are **not** URL encoded.
     *
-    * @param rw
-    *   Typeclass that does the heavy lifting
     * @param config
     *   Configures how to serialize sequences and nested objects
-    * @return
-    *   FormDataMap
     */
-  def toFormDataMap(config: Config = DefaultFormsonConfig): FormDataMap =
-    val formData = rw.write("", value)
-    writeToFDMap("", formData, config)
+  def toFormDataMap(config: Config = Config.default): FormDataMap =
+    val out = FormDataWriter(config)
+    rw.write("", value, out)
+    out.result()
 
+  /** Serializes `T` to an `application/x-www-form-urlencoded` body: UTF-8, a space as `+`, and only ASCII letters,
+    * digits and `*-._` unescaped. A lone surrogate is written as U+FFFD.
+    *
+    * @param config
+    *   Configures how to serialize sequences and nested objects
+    * @throws FormsonException
+    *   when `value` holds a file or a byte array, which only `multipart/form-data` can hold
+    */
+  def toFormUrlEncoded(config: Config = Config.default): String =
+    FormDataEncoder.encode(toFormDataMap(config))
 }
 
-case class Config(seqWriteMode: SeqWriteMode, objWriteMode: ObjWriteMode) {
-  def withSeqBrackets = copy(seqWriteMode = SeqWriteMode.Brackets)
-  def withSeqNoBrackets = copy(seqWriteMode = SeqWriteMode.NoBrackets)
-  def withSeqEmptyBrackets = copy(seqWriteMode = SeqWriteMode.EmptyBrackets)
+/** How to write sequences and nested objects */
+case class Config(
+    seqWriteMode: SeqWriteMode = SeqWriteMode.Brackets,
+    objWriteMode: ObjWriteMode = ObjWriteMode.Brackets
+) {
+  def withSeqBrackets: Config = copy(seqWriteMode = SeqWriteMode.Brackets)
+  def withSeqNoBrackets: Config = copy(seqWriteMode = SeqWriteMode.NoBrackets)
+  def withSeqEmptyBrackets: Config = copy(seqWriteMode = SeqWriteMode.EmptyBrackets)
 
-  def withObjBrackets = copy(objWriteMode = ObjWriteMode.Brackets)
-  def withObjDots = copy(objWriteMode = ObjWriteMode.Dots)
+  def withObjBrackets: Config = copy(objWriteMode = ObjWriteMode.Brackets)
+  def withObjDots: Config = copy(objWriteMode = ObjWriteMode.Dots)
+}
+
+object Config {
+
+  /** Brackets for sequences (`tags[0]`) and for nested objects (`p[number]`), as HTML forms usually name inputs */
+  val default: Config = Config()
 }
 
 enum SeqWriteMode:
@@ -43,32 +114,48 @@ enum SeqWriteMode:
 enum ObjWriteMode:
   case Brackets, Dots
 
+/** Reads and writes the fields of a nested case class as if they were declared in the enclosing one, without a prefix:
+  * `case class Signup(name: String, @flatten address: Address)` reads `name=Amira&street=Main&city=Sarajevo`.
+  */
+final class flatten extends scala.annotation.StaticAnnotation
+
+/** Reads and writes a `Seq`, `List`, `Vector` or `Set` field as one value, its items joined with `separator`:
+  * `@delimited(",") tags: Seq[String]` reads `tags=a,b,c`. Repeated keys are read too, and empty items are skipped.
+  */
+final class delimited(separator: String) extends scala.annotation.StaticAnnotation
+
+/** Collects the form fields no other field reads, in a `Map[String, Seq[FormValue]]`, and writes them back. Keys are
+  * relative to the object, like `utm_source` or `f.x`.
+  */
+final class other extends scala.annotation.StaticAnnotation
+
+/** The key holding the case name of a sum type with fields, instead of `@type`: `@discriminator("kind") enum Filter` */
+final class discriminator(name: String) extends scala.annotation.StaticAnnotation
+
 /* exceptions */
-sealed class FormsonException(msg: String, cause: Throwable = null) extends Exception(msg, cause)
 
-final class ParsingException(val errors: Seq[ParseError])
-    extends FormsonException(
-      "Form parsing error: " + errors.map(_.text).mkString("; ")
-    )
+/** Formson's exceptions have no stack trace: it would point into Formson, not at the cause, which the message names.
+  * Recording it is also slow, especially on Scala Native, where a failed parse would cost hundreds of microseconds.
+  */
+sealed class FormsonException(msg: String) extends Exception(msg, null, true, false)
 
-object ParsingException:
-  def apply(errors: Seq[ParseError]): ParsingException =
-    new ParsingException(errors)
-  def apply(pe: ParseError): ParsingException =
-    new ParsingException(Seq(pe))
+/** A raw form body that can't be decoded: a malformed percent escape, or too many params */
+final class InvalidFormDataException private[formson] (msg: String) extends FormsonException(msg)
 
-case class ParseError(
-    path: String,
-    msg: String,
-    value: Option[Any] = None
-) {
-  def withPath(p: String) = copy(path = p)
-  def withValue(v: Any) = copy(value = Some(v))
+/** The form data doesn't fit the expected type. Reports up to 10 errors. */
+final class ParsingException private[formson] (val errors: Seq[ParseError])
+    extends FormsonException(errors.map(_.text).mkString("; "))
 
-  def text: String = value match {
-    case Some(v) => s"Key '$path' with value '$v' $msg"
-    case None    => s"Key '$path' $msg"
-  }
+private[formson] object ParsingException {
+  def apply(errors: Seq[ParseError]): ParsingException = new ParsingException(errors)
+  def apply(error: ParseError): ParsingException = new ParsingException(Seq(error))
 }
 
-case class discriminator(name: String) extends scala.annotation.StaticAnnotation
+/** One problem in the form data: where (`path`, like `p.number` or `tags[1]`, empty for the whole form), what (`msg`,
+  * like `expected Int, got "x"`), and the value found there, if any: a `String`, a `FormFile` or an `Array[Byte]`.
+  */
+case class ParseError(path: String, msg: String, value: Option[Any] = None) {
+
+  /** "p.number: expected Int, got "x"" */
+  def text: String = if path.isEmpty then msg else s"$path: $msg"
+}

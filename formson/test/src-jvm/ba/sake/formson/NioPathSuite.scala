@@ -15,6 +15,13 @@ class NioPathSuite extends munit.FunSuite {
       "file" -> Seq(FormValue.File(file))
     )
     assertEquals(value.toFormDataMap(), fdMap)
-    assertEquals(fdMap.parseFormDataMap[FormWithNioPath], value)
+    assertEquals(fdMap.parseFormData[FormWithNioPath](), value)
+  }
+
+  test("URL is read and written, and shows an example in errors") {
+    val url = java.net.URI("https://example.com/a?b=c").toURL
+    assertEquals((url = url).toFormUrlEncoded().parseFormData[(url: java.net.URL)](), (url = url))
+    val ex = intercept[ParsingException]("url=:::".parseFormData[(url: java.net.URL)]())
+    assertEquals(ex.getMessage, """url: expected URL like 'https://example.com', got ":::"""")
   }
 }
