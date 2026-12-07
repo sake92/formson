@@ -18,7 +18,7 @@ deder exec -t publishLocal                  # publish locally for testing Sharaf
 
 ## Layout
 
-- Scala 3 only. Cross-built for JVM, Scala.js, Scala Native.
+- Scala 3 only. Cross-built for JVM, Scala.js, Scala Native. No dependencies but scala-java-time (JS, Native) and scalajs-dom (JS).
 - `formson/src/` shared sources, `formson/src-{jvm,js,native}/` platform-specific; tests in `formson/test/src` (+ `src-{jvm,js,native}`).
 - `FormValue.File` holds a `FormFile`: `java.nio.file.Path` on JVM/Native, `org.scalajs.dom.File` on JS. `java.net.URL` support is JVM/Native only.
 - Package `ba.sake.formson`.
@@ -26,6 +26,15 @@ deder exec -t publishLocal                  # publish locally for testing Sharaf
 - Scalafmt 3.7.15, max 120 chars per line.
 - Derivation reads case class defaults from the generated `<init>$default$N` methods, so `-Yretain-trees` is not needed; don't reintroduce tree-based default lookups.
 - Use `appended`/`prepended`, not `:+` / `+:`.
+- Compiled with `-Yexplicit-nulls`: a nullable value is typed `T | Null`; prefer `Option` in public APIs and keep nulls to internal hot paths.
+- Parsing returns `T | ParseFailure` internally and throws `ParsingException` only at the top (`parseFormData`), since exceptions are slow on Scala.js and Scala Native; exceptions have no stack trace.
+- [Querson](https://github.com/sake92/querson) has the same design, for query strings: keep features, error messages and benchmarks in step with it.
+- Tests write text-only form data as plain `Map[String, Seq[String]]`, converted by a given `Conversion` in `TestData.scala`; compare written data with `.texts`.
+
+## Benchmarks
+
+- SMH benchmarks in `benchmarks/src` (package `ba.sake.formson`), run with `deder exec -m benchmarks-jvm-3.9.0 -t microbenchRun -- ...` (or `benchmarks-js-3.9.0`, `benchmarks-native-3.9.0`); every source must compile on all three platforms.
+- Compare against a base commit with `scala-cli scripts/bench.scala -- compare main [--platform jvm|js|native]`. See `benchmarks/README.md`.
 
 ## Release
 
