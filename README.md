@@ -8,7 +8,7 @@ tuples, with nested objects, sequences, maps, options, enums, sum types and unio
 
 ```scala
 //> using scala 3.9.0
-//> using dep ba.sake::formson:<version>
+//> using dep ba.sake::formson:0.25.0
 
 import ba.sake.formson.*
 
@@ -21,7 +21,7 @@ signup.copy(age = 30).toFormUrlEncoded(Config.default.withSeqNoBrackets)
 // name=Amira&age=30&tags=web&tags=native
 ```
 
-With sbt, `"ba.sake" %%% "formson" % "<version>"`; with Mill, `mvn"ba.sake::formson::<version>"`.
+With sbt, `"ba.sake" %%% "formson" % "0.25.0"`; with Mill, `mvn"ba.sake::formson::0.25.0"`.
 
 ## Parsing
 
