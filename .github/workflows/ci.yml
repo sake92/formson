@@ -6,6 +6,12 @@ on:
   pull_request:
   workflow_call: # allow this workflow to be called from other workflows
 
+# A newer push to main cancels the older run, so only the latest commit publishes a snapshot.
+# The "ci-" prefix keeps the group apart from a calling workflow's own concurrency group.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
+
 jobs:
   test:
     name: test
