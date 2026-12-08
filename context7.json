@@ -1,0 +1,17 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Formson",
+  "description": "Typed form-data parsing and writing for Scala 3 (JVM, Scala.js, Scala Native): URL-encoded and multipart forms with files, case classes, named tuples, nested objects, sequences, maps, enums, sum types and unions.",
+  "excludeFolders": ["benchmarks", "scripts", ".github"],
+  "rules": [
+    "Use Scala 3 and import ba.sake.formson.*. Derive instances with `derives FormDataRW` on case classes, enums and sealed traits; named tuples need no derives.",
+    "Parse a raw application/x-www-form-urlencoded body or a FormDataMap (SeqMap[String, Seq[FormValue]], as a multipart parser produces) with .parseFormData[T](). Use .parseFormDataEither[T]() to get Left(Seq[ParseError]) instead of a thrown ParsingException, which is faster on Scala.js and Scala Native.",
+    "Write with .toFormUrlEncoded(config) for an encoded body, or .toFormDataMap() for raw keys and values including files. Files and bytes need multipart: toFormUrlEncoded throws for them. Choose the style with Config.default.withSeqNoBrackets, withSeqEmptyBrackets, withObjDots, etc.; every style is read regardless of Config.",
+    "Read uploads as FormFile (java.nio.file.Path on JVM/Native, org.scalajs.dom.File on Scala.js), Option[FormFile] or Seq[FormFile]; use Array[Byte] for raw bytes.",
+    "Model optional fields with constructor defaults or Option, and lists with Seq/List/Vector/Set; missing or empty values then fall back to the default, None or an empty collection. Read a checkbox as `Boolean = false` with value=\"true\" on the input; don't add a hidden false input.",
+    "Add custom types by mapping an existing instance: FormDataRW[String].emap(read returning Either[String, T])(write) or .bimap(read)(write); name them with .withName and .withExample for clearer errors, and add a default with .withDefault.",
+    "Use @flatten to share fields between form classes, @other Map[String, Seq[FormValue]] to keep unknown fields, @delimited(\",\") for comma-separated lists, and @discriminator to rename the @type key of sum types.",
+    "Prefer a sum type (enum or sealed trait) when the form names the case, e.g. a <select name=\"payment[@type]\">; use a union type only when the case is told apart by which fields are present.",
+    "Formson has no dependency on Sharaf; in Sharaf apps, use Request.current.bodyForm[T], bodyFormValidated[T] or bodyFormState[T], which use Formson."
+  ]
+}
