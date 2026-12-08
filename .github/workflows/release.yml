@@ -12,9 +12,15 @@ env:
 jobs:
   tests:
     uses: ./.github/workflows/ci.yml
+    # a called workflow can't get more permissions than its caller grants
+    permissions:
+      contents: read
+      checks: write # ci.yml publishes the JUnit test report
   publish:
     runs-on: ubuntu-latest
     needs: [tests]
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
         with:
