@@ -12,12 +12,12 @@ class FormDataWriteSuite extends munit.FunSuite {
   val period: Period = Period.ofDays(1).plusMonths(4)
   val duration: Duration = Duration.ofHours(5).plusSeconds(2)
 
-  val cfgSeqBrackets = Config.default.withSeqBrackets.withObjBrackets
-  val cfgSeqNoBrackets = Config.default.withSeqNoBrackets.withObjBrackets
-  val cfgSeqEmptyBrackets = Config.default.withSeqEmptyBrackets.withObjBrackets
+  val cfgSeqBrackets = WriteOptions.default.withSeqBrackets.withObjBrackets
+  val cfgSeqNoBrackets = WriteOptions.default.withSeqNoBrackets.withObjBrackets
+  val cfgSeqEmptyBrackets = WriteOptions.default.withSeqEmptyBrackets.withObjBrackets
 
-  val cfgObjBrackets = Config.default.withSeqNoBrackets.withObjBrackets
-  val cfgObjDots = Config.default.withSeqNoBrackets.withObjDots
+  val cfgObjBrackets = WriteOptions.default.withSeqNoBrackets.withObjBrackets
+  val cfgObjDots = WriteOptions.default.withSeqNoBrackets.withObjDots
 
   test("toFormUrlEncoded should write simple fields, in field order") {
     val res1 =
@@ -79,4 +79,13 @@ class FormDataWriteSuite extends munit.FunSuite {
     assertEquals(absent.toFormDataMap().texts, Map.empty)
   }
 
+  test("WriteOptions compare by value") {
+    assertEquals(WriteOptions.default.withObjDots.withObjBrackets, WriteOptions.default)
+    assertEquals(WriteOptions.default.withSeqNoBrackets.hashCode, WriteOptions.default.withSeqNoBrackets.hashCode)
+    assertNotEquals(WriteOptions.default.withObjDots, WriteOptions.default)
+    assertEquals(
+      WriteOptions.default.withSeqEmptyBrackets.toString,
+      "WriteOptions(seqWriteMode = EmptyBrackets, objWriteMode = Brackets)"
+    )
+  }
 }

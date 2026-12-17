@@ -30,8 +30,11 @@ class FlattenSuite extends munit.FunSuite {
 
     val inObject = FlatInObject(FlatSearch("scala", Paging(2, 20)))
     assertEquals("search.q=scala&search.page=2".parseFormData[FlatInObject](), inObject)
-    assertEquals(inObject.toFormUrlEncoded(Config.default.withObjDots), "search.q=scala&search.page=2&search.size=20")
-    for config <- Seq(Config.default, Config.default.withObjDots.withSeqNoBrackets) do {
+    assertEquals(
+      inObject.toFormUrlEncoded(WriteOptions.default.withObjDots),
+      "search.q=scala&search.page=2&search.size=20"
+    )
+    for config <- Seq(WriteOptions.default, WriteOptions.default.withObjDots.withSeqNoBrackets) do {
       assertEquals(nested.toFormUrlEncoded(config).parseFormData[FlatNested](), nested)
       assertEquals(inObject.toFormUrlEncoded(config).parseFormData[FlatInObject](), inObject)
     }

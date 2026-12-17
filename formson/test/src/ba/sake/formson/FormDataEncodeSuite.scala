@@ -65,7 +65,7 @@ class FormDataEncodeSuite extends munit.FunSuite {
 
   test("random values survive toFormUrlEncoded and parseFormData, in every write mode") {
     val configs = for {
-      seq <- Seq(Config.default.withSeqBrackets, Config.default.withSeqNoBrackets, Config.default.withSeqEmptyBrackets)
+      seq <- Seq(WriteOptions.default.withSeqBrackets, WriteOptions.default.withSeqNoBrackets, WriteOptions.default.withSeqEmptyBrackets)
       config <- Seq(seq.withObjDots, seq.withObjBrackets)
     } yield config
     val random = new scala.util.Random(1)

@@ -101,7 +101,7 @@ class FormValuesSuite extends munit.FunSuite {
       )
     )
     assertEquals(value.toFormDataMap().parseFormData[FormNestedSeq](), value)
-    assertEquals(value.toFormDataMap(Config.default.withObjDots).keys.toSeq(1), "pages[0].number")
+    assertEquals(value.toFormDataMap(WriteOptions.default.withObjDots).keys.toSeq(1), "pages[0].number")
   }
 
   test("form data keeps the order of its keys") {

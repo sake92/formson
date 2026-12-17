@@ -356,7 +356,7 @@ class FormDataParseSuite extends munit.FunSuite {
 
     assertEquals(serialized.parseFormData[(person: Option[Named])](), value)
 
-    val noBrackets = value.toFormDataMap(Config(seqWriteMode = SeqWriteMode.NoBrackets, objWriteMode = ObjWriteMode.Dots)).texts
+    val noBrackets = value.toFormDataMap(WriteOptions.default.withSeqWriteMode(SeqWriteMode.NoBrackets).withObjWriteMode(ObjWriteMode.Dots)).texts
     assertEquals(
       noBrackets,
       Map("person.name" -> Seq("Ada"), "person.age" -> Seq("37"))

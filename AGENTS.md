@@ -14,7 +14,10 @@ deder exec -t test                          # run all tests
 deder exec -t test -m formson-jvm-test-3.9.0     # test one platform
 deder exec -t runMvnApp fmt                 # format with scalafmt
 deder exec -t publishLocal                  # publish locally for testing Sharaf against it
+deder exec -t mimaReportBinaryIssues        # check binary compatibility against the last release (JVM, JS, Native)
 ```
+
+`deder.pkl` uses deder's `early-access` schema: the plugins (microbench, mima) don't load on older pinned versions.
 
 ## Layout
 
@@ -25,6 +28,8 @@ deder exec -t publishLocal                  # publish locally for testing Sharaf
 - Tests use **munit** (`munit.FunSuite`).
 - Scalafmt 3.7.15, max 120 chars per line.
 - Derivation reads case class defaults from the generated `<init>$default$N` methods, so `-Yretain-trees` is not needed; don't reintroduce tree-based default lookups.
+- **Keep binary and source compatibility with the last release.** Don't change or remove public signatures: adding a parameter, even one with a default, removes the old method from the bytecode. Add an overload instead and keep the old one as a `@deprecated` forwarder. New public settings go in final classes with a private constructor and `withX` methods, like `WriteOptions`, never in case classes, whose `apply`, `copy` and `unapply` change with every new field. See the [binary compatibility guide](https://github.com/jatcwang/binary-compatibility-guide). Inline derivation (`derives FormDataRW`) compiles calls to `private[formson]` members into users' code, so changing those can break binaries too, though MiMa won't flag every such case.
+- **When a change can't stay compatible, say so explicitly to the user before making it**: what breaks, why it can't be avoided, and what the MiMa output says. Never add a `ProblemFilter` to silence MiMa unless the user has approved that break; such breaks go under `## ⚠️ Breaking changes` in the release notes.
 - Use `appended`/`prepended`, not `:+` / `+:`.
 - Compiled with `-Yexplicit-nulls`: a nullable value is typed `T | Null`; prefer `Option` in public APIs and keep nulls to internal hot paths.
 - Parsing returns `T | ParseFailure` internally and throws `ParsingException` only at the top (`parseFormData`), since exceptions are slow on Scala.js and Scala Native; exceptions have no stack trace.
@@ -40,4 +45,5 @@ deder exec -t publishLocal                  # publish locally for testing Sharaf
 
 - Tag-based: `./scripts/release.sh <version>` commits, tags and pushes; CI tests and publishes to Sonatype.
 - Pushes to `main` publish snapshots.
+- Bump `previousVersions` in the `mima` plugin config in `deder.pkl` after each release.
 - Never commit specs/plans.

@@ -24,11 +24,12 @@ class OtherSuite extends munit.FunSuite {
       form(Map("utm_source" -> Seq("mail"), "f.a" -> Seq("1"), "s[0].x" -> Seq("4"), "s[1]" -> Seq("5")))
     )
     assertEquals(
-      value.toFormDataMap(Config.default.withObjDots).texts,
+      value.toFormDataMap(WriteOptions.default.withObjDots).texts,
       Map("q" -> Seq("x"), "page" -> Seq("2"), "size" -> Seq("20")) ++ value.rest.texts
     )
     assertEquals(value.toFormDataMap().texts("f[a]"), Seq("1"))
-    for config <- Seq(Config.default, Config.default.withObjDots, Config.default.withSeqNoBrackets) do {
+    for config <- Seq(WriteOptions.default, WriteOptions.default.withObjDots, WriteOptions.default.withSeqNoBrackets)
+    do {
       assertEquals(value.toFormUrlEncoded(config).parseFormData[Listing](), value)
       val inObject = ListingInObject(value)
       assertEquals(inObject.toFormUrlEncoded(config).parseFormData[ListingInObject](), inObject)
@@ -38,7 +39,10 @@ class OtherSuite extends munit.FunSuite {
   test("in a nested object, @other keys are relative to it") {
     val value = "listing.q=x&listing.utm=1&top=2".parseFormData[ListingInObject]()
     assertEquals(value, ListingInObject(Listing("x", Paging(), form(Map("utm" -> Seq("1"))))))
-    assertEquals(value.toFormUrlEncoded(Config.default.withObjDots), "listing.q=x&listing.page=1&listing.size=20&listing.utm=1")
+    assertEquals(
+      value.toFormUrlEncoded(WriteOptions.default.withObjDots),
+      "listing.q=x&listing.page=1&listing.size=20&listing.utm=1"
+    )
   }
 
   test("an @other key that can't be read back is not written") {

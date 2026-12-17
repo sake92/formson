@@ -765,7 +765,7 @@ private[formson] object DelimitedValues {
     case other => other
 
   def write(key: String, value: Any, rw: FormDataRW[Any], separator: String, out: FormDataWriter): Unit = {
-    val items = FormDataWriter(Config.default.withSeqNoBrackets)
+    val items = FormDataWriter(WriteOptions.default.withSeqNoBrackets)
     rw.write("", value, items)
     val written = items.result()
     if written.nonEmpty then {

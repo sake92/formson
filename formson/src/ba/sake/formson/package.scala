@@ -69,48 +69,31 @@ extension [T](value: T)(using rw: FormDataRW[T]) {
 
   /** Serializes `T` to form data, in field declaration order. Keys and values are **not** URL encoded.
     *
-    * @param config
-    *   Configures how to serialize sequences and nested objects
+    * @param options
+    *   How to write sequences and nested objects
     */
-  def toFormDataMap(config: Config = Config.default): FormDataMap =
-    val out = FormDataWriter(config)
+  def toFormDataMap(options: WriteOptions = WriteOptions.default): FormDataMap =
+    val out = FormDataWriter(options)
     rw.write("", value, out)
     out.result()
 
   /** Serializes `T` to an `application/x-www-form-urlencoded` body: UTF-8, a space as `+`, and only ASCII letters,
     * digits and `*-._` unescaped. A lone surrogate is written as U+FFFD.
     *
-    * @param config
-    *   Configures how to serialize sequences and nested objects
+    * @param options
+    *   How to write sequences and nested objects
     * @throws FormsonException
     *   when `value` holds a file or a byte array, which only `multipart/form-data` can hold
     */
-  def toFormUrlEncoded(config: Config = Config.default): String =
-    FormDataEncoder.encode(toFormDataMap(config))
+  def toFormUrlEncoded(options: WriteOptions = WriteOptions.default): String =
+    FormDataEncoder.encode(toFormDataMap(options))
 }
 
-/** How to write sequences and nested objects */
-case class Config(
-    seqWriteMode: SeqWriteMode = SeqWriteMode.Brackets,
-    objWriteMode: ObjWriteMode = ObjWriteMode.Brackets
-) {
-  def withSeqBrackets: Config = copy(seqWriteMode = SeqWriteMode.Brackets)
-  def withSeqNoBrackets: Config = copy(seqWriteMode = SeqWriteMode.NoBrackets)
-  def withSeqEmptyBrackets: Config = copy(seqWriteMode = SeqWriteMode.EmptyBrackets)
-
-  def withObjBrackets: Config = copy(objWriteMode = ObjWriteMode.Brackets)
-  def withObjDots: Config = copy(objWriteMode = ObjWriteMode.Dots)
-}
-
-object Config {
-
-  /** Brackets for sequences (`tags[0]`) and for nested objects (`p[number]`), as HTML forms usually name inputs */
-  val default: Config = Config()
-}
-
+/** How [[WriteOptions]] names sequence items: `tags[0]`, `tags` or `tags[]` */
 enum SeqWriteMode:
   case Brackets, NoBrackets, EmptyBrackets
 
+/** How [[WriteOptions]] names fields of nested objects: `p[number]` or `p.number` */
 enum ObjWriteMode:
   case Brackets, Dots
 

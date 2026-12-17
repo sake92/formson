@@ -17,7 +17,7 @@ case class Signup(name: String, age: Int = 18, tags: Seq[String] = Seq.empty) de
 val signup = "name=Amira&tags=web&tags=native".parseFormData[Signup]()
 // Signup("Amira", 18, Seq("web", "native"))
 
-signup.copy(age = 30).toFormUrlEncoded(Config.default.withSeqNoBrackets)
+signup.copy(age = 30).toFormUrlEncoded(WriteOptions.default.withSeqNoBrackets)
 // name=Amira&age=30&tags=web&tags=native
 ```
 
@@ -160,13 +160,16 @@ Keys and values are encoded like the WHATWG URL standard (browsers' `URLSearchPa
 digits and `*-._` kept, a space written as `+`, and everything else as `%XX`. The output is the same on every
 platform; a lone surrogate, which has no UTF-8 form, is written as `�`. `parseFormData` reads it back unchanged.
 
-A `Config` chooses how sequences and nested objects are written. The default is `Config.default`: brackets for both,
-as HTML forms usually name their inputs. Change it with `withSeqBrackets`, `withSeqNoBrackets`, `withSeqEmptyBrackets`,
-`withObjBrackets` and `withObjDots`, or construct one:
+`WriteOptions` choose how sequences and nested objects are written. The default is `WriteOptions.default`: brackets
+for both, as HTML forms usually name their inputs. Change it with `withSeqBrackets`, `withSeqNoBrackets`,
+`withSeqEmptyBrackets`, `withObjBrackets` and `withObjDots`, or `withSeqWriteMode` and `withObjWriteMode`:
 
 ```scala
-val config = Config(seqWriteMode = SeqWriteMode.NoBrackets, objWriteMode = ObjWriteMode.Dots)
+val options = WriteOptions.default.withSeqNoBrackets.withObjDots
+value.toFormUrlEncoded(options)
 ```
+
+`WriteOptions` replaced the `Config` case class in 0.26.0.
 
 | Mode | Example |
 | --- | --- |
@@ -176,7 +179,7 @@ val config = Config(seqWriteMode = SeqWriteMode.NoBrackets, objWriteMode = ObjWr
 | `ObjWriteMode.Brackets` | `address[street]=Main&address[city]=Sarajevo` |
 | `ObjWriteMode.Dots` | `address.street=Main&address.city=Sarajevo` |
 
-All of these styles are read, whatever the `Config`.
+All of these styles are read, whatever the `WriteOptions`.
 
 ## Supported types
 

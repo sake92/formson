@@ -57,9 +57,9 @@ class FormDataMapSuite extends munit.FunSuite {
 
   test("a Map is written as an object, in the configured style") {
     val value = FormMap(Map("status" -> "open"), Map("Blue" -> 3))
-    assertEquals(value.toFormUrlEncoded(Config.default.withObjDots), "filter.status=open&counts.Blue=3")
+    assertEquals(value.toFormUrlEncoded(WriteOptions.default.withObjDots), "filter.status=open&counts.Blue=3")
     assertEquals(value.toFormUrlEncoded(), "filter%5Bstatus%5D=open&counts%5BBlue%5D=3")
-    for config <- Seq(Config.default, Config.default.withObjDots) do
+    for config <- Seq(WriteOptions.default, WriteOptions.default.withObjDots) do
       assertEquals(value.toFormUrlEncoded(config).parseFormData[FormMap](), value)
     assertEquals(FormMap(Map.empty, Map.empty).toFormUrlEncoded(), "")
   }

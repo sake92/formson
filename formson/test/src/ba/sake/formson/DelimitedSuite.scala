@@ -39,7 +39,12 @@ class DelimitedSuite extends munit.FunSuite {
     )
     assertEquals(value.toFormUrlEncoded(), "tags=a%2Cb&ids=1%7C2&names=Ada%2C+Alan&q=x%2Cy")
     assertEquals(Tagged(Seq.empty).toFormDataMap().texts, Map("q" -> Seq("")))
-    for config <- Seq(Config.default, Config.default.withSeqNoBrackets, Config.default.withObjBrackets) do {
+    for config <- Seq(
+        WriteOptions.default,
+        WriteOptions.default.withSeqNoBrackets,
+        WriteOptions.default.withObjBrackets
+      )
+    do {
       assertEquals(value.toFormUrlEncoded(config).parseFormData[Tagged](), value)
       assertEquals(
         TaggedInObject(value).toFormUrlEncoded(config).parseFormData[TaggedInObject](),
