@@ -29,8 +29,11 @@ private[formson] object FormNode {
     case FormValue.Str(text) => text.isEmpty
     case _                   => false
 
+  /** The same as `KeyScanner.isFieldName`, but written out: every parse checks every key here, and calling it instead
+    * made parsing `@flatten` classes and sum types slower on the JVM.
+    */
   private def isFlatKey(key: String): Boolean =
-    KeyScanner.isFieldName(key)
+    key.nonEmpty && key.forall(KeyScanner.isNameChar) && KeyScanner.index(key) == KeyScanner.NotAnIndex
 }
 
 private[formson] final class ValueNode(val value: FormValue) extends FormNode
