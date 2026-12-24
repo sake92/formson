@@ -96,3 +96,7 @@ case class FormFiles(
 case class FormNestedSeq(search: String, pages: Seq[Page]) derives FormDataRW
 
 case class Upload(title: String, @other rest: Map[String, Seq[FormValue]]) derives FormDataRW
+
+case class ByFirstname(firstname: String) derives FormDataRW
+case class ByLastname(lastname: String) derives FormDataRW
+case class OptionalLeft(left: Option[String]) derives FormDataRW

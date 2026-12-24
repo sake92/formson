@@ -30,7 +30,7 @@ private[formson] object FormNode {
     case _                   => false
 
   private def isFlatKey(key: String): Boolean =
-    key.nonEmpty && key.forall(KeyScanner.isNameChar) && KeyScanner.index(key) == KeyScanner.NotAnIndex
+    KeyScanner.isFieldName(key)
 }
 
 private[formson] final class ValueNode(val value: FormValue) extends FormNode

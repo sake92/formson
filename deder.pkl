@@ -12,6 +12,8 @@ local const versions = new {
   munit = "1.3.6"
   microbench = "1.0.1"
   dederPlugins = "0.7.1-SNAPSHOT"
+  // The last release: the baseline for MiMa and bincompat-test. Bump after each release.
+  formsonPrevious = "0.26.0"
 }
 
 // SMH runs the same JMH-style benchmarks on the JVM, Scala.js and Scala Native.
@@ -33,31 +35,7 @@ local const mima = new MiMa.MimaPlugin {
   version = versions.dederPlugins
   config {
     defaults {
-      previousVersions { "0.25.0" }
-      // Intended breaks, against 0.25.0 and older only.
-      backwardIssueFilters {
-        // 0.26.0 replaced the Config case class with WriteOptions.
-        ["0.25.0"] {
-          new MiMa.ProblemFilter { problem = "MissingClassProblem"; name = "ba.sake.formson.Config" }
-          new MiMa.ProblemFilter { problem = "MissingClassProblem"; name = "ba.sake.formson.Config$" }
-          new MiMa.ProblemFilter {
-            problem = "IncompatibleMethTypeProblem"
-            name = "ba.sake.formson.package#package.toFormDataMap"
-          }
-          new MiMa.ProblemFilter {
-            problem = "IncompatibleResultTypeProblem"
-            name = "ba.sake.formson.package#package.toFormDataMap$default$3"
-          }
-          new MiMa.ProblemFilter {
-            problem = "IncompatibleMethTypeProblem"
-            name = "ba.sake.formson.package#package.toFormUrlEncoded"
-          }
-          new MiMa.ProblemFilter {
-            problem = "IncompatibleResultTypeProblem"
-            name = "ba.sake.formson.package#package.toFormUrlEncoded$default$3"
-          }
-        }
-      }
+      previousVersions { versions.formsonPrevious }
     }
   }
 }
@@ -126,6 +104,11 @@ local const javaTime = new Mixin {
   deps { "io.github.cquiroz::scala-java-time::\(versions.scalaJavaTime)" }
 }
 
+// Region IDs like Europe/Paris need the time zone database on JS and Native. It is large, so users add it themselves.
+local const timeZones = new Mixin {
+  deps { "io.github.cquiroz::scala-java-time-tzdb::\(versions.scalaJavaTime)" }
+}
+
 // An uploaded file is an org.scalajs.dom.File on Scala.js.
 local const jsDom = new Mixin {
   deps { "org.scala-js::scalajs-dom::\(versions.scalaJsDom)" }
@@ -141,11 +124,11 @@ local const formsonModules =
     jsTemplate = (template.asJs() |> javaTime |> jsDom) {
       scalaJsVersion = versions.scalaJs
     }
-    jsTestTemplate = jsTemplate.asTest() |> testSettings
+    jsTestTemplate = jsTemplate.asTest() |> testSettings |> timeZones
     nativeTemplate = (template.asNative() |> javaTime) {
       scalaNativeVersion = versions.scalaNative
     }
-    nativeTestTemplate = nativeTemplate.asTest() |> testSettings
+    nativeTestTemplate = nativeTemplate.asTest() |> testSettings |> timeZones
   }.get
 
 // One set of benchmark sources (benchmarks/src), run on the JVM, Scala.js and Scala Native.
@@ -168,8 +151,31 @@ local const benchmarkModules =
     }
   }.get
 
+// Binary compatibility of code that users compiled against the last release, which MiMa can't fully check: derived
+// instances call Formson's package-private internals. bincompat-fixtures is compiled against the release alone
+// (compile-only, so it stays off the runtime classpath); bincompat-test runs it with the current Formson.
+// deder exec -m bincompat-test -t test
+local const bincompatFixtures = (baseTemplate) {
+  id = "bincompat-fixtures"
+  root = "bincompat/fixtures"
+  compileOnlyDeps {
+    "ba.sake::formson::\(versions.formsonPrevious)"
+  }
+}
+
+local const bincompatTest = (baseTemplate.asTest() |> testSettings) {
+  id = "bincompat-test"
+  root = "bincompat/test"
+  moduleDeps {
+    bincompatFixtures
+    formsonModules.jvm
+  }
+}
+
 modules {
   ...formsonModules.all
+  bincompatFixtures
+  bincompatTest
   benchmarkModules.jvm
   benchmarkModules.js
   benchmarkModules.native
